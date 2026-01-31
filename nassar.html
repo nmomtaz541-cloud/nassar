@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام بصيرة نصار Ultra - المساعد الإنساني العالمي</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root { --main-color: #00ff00; --bg-dark: #050505; --alert-color: #ff0000; }
+        body { margin:0; background: var(--bg-dark); color: var(--main-color); font-family: 'Cairo', sans-serif; overflow:hidden; text-align:center; }
+        
+        /* واجهة الكاميرا */
+        video, canvas { position:absolute; top:0; left:0; width: 100%; height: 100%; object-fit: cover; opacity: 0.4; filter: grayscale(100%) brightness(60%); }
+        
+        #ui-layer { position: relative; z-index: 10; height: 100vh; display: flex; flex-direction: column; justify-content: space-between; padding: 20px; box-sizing: border-box; }
+        
+        .header h1 { font-size: 2.2rem; text-shadow: 0 0 15px var(--main-color); margin: 10px 0; }
+        .header p { font-size: 1rem; opacity: 0.8; margin: 0; }
+
+        /* الرادار الذكي */
+        .radar-container { display: flex; justify-content: center; align-items: center; flex-grow: 1; }
+        .radar { width: 220px; height: 220px; border: 4px solid var(--main-color); border-radius: 50%; position: relative; box-shadow: 0 0 30px rgba(0,255,0,0.3); animation: pulse 2s infinite; }
+        .radar::after { content: ""; width: 100%; height: 100%; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--main-color); position: absolute; top:-2px; left:-2px; animation: spin 2s linear infinite; }
+
+        /* منطقة الرسائل */
+        #msg-panel { background: rgba(0, 0, 0, 0.85); border: 3px solid var(--main-color); border-radius: 20px; padding: 20px; margin-bottom: 10px; min-height: 120px; display: flex; align-items: center; justify-content: center; }
+        #status-text { font-size: 1.5rem; font-weight: bold; line-height: 1.4; }
+
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+        @keyframes pulse { 0% { transform: scale(1); opacity: 0.8; } 50% { transform: scale(1.05); opacity: 1; } 100% { transform: scale(1); opacity: 0.8; } }
+        
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+<video id="video" autoplay playsinline muted></video>
+<canvas id="canvas" class="hidden"></canvas>
+
+<div id="ui-layer">
+    <div class="header">
+        <h1>نظام بَصيرة نَصّار Ultra</h1>
+        <p>بإشراف المبرمج: ممتاز نصار مخلص | تكنولوجيا نوبل</p>
+    </div>
+
+    <div class="radar-container">
+        <div class="radar">
+            <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-weight: bold;">AI ACTIVE</div>
+        </div>
+    </div>
+
+    <div id="msg-panel">
+        <div id="status-text">انقر في أي مكان لتفعيل "العين الاصطناعية" والتحكم الصوتي...</div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+
+<script>
+    const video = document.getElementById("video");
+    const statusText = document.getElementById("status-text");
+    let model;
+    let isRunning = false;
+    let recognition;
+    let targetLocation = "";
+
+    // قاموس التعرف على الأجسام (عربي)
+    const labelsAR = {
+        "person": "إنسان", "car": "سيارة", "bus": "حافلة", "truck": "شاحنة",
+        "traffic light": "إشارة مرور", "stop sign": "لوحة توقف", "bench": "مقعد",
+        "chair": "كرسي", "dog": "كلب", "cat": "قطة", "bottle": "زجاجة"
+    };
+
+    // إعداد النظام الصوتي (الأوامر الصوتية)
+    function setupVoiceRecognition() {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.lang = 'ar-EG';
+            recognition.continuous = true;
+            
+            recognition.onresult = (event) => {
+                const command = event.results[event.results.length - 1][0].transcript.toLowerCase();
+                if (command.includes("عايز اروح") || command.includes("اين") || command.includes("طريق")) {
+                    targetLocation = command;
+                    announce(`جاري البحث عن طريق إلى ${command}. سأقوم بإرشادك عبر الكاميرا.`);
+                }
+            };
+            recognition.start();
+        }
+    }
+
+    // تشغيل النظام
+    async function initSystem() {
+        try {
+            statusText.innerText = "جاري تحميل خوارزميات البصيرة...";
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+            video.srcObject = stream;
+            
+            model = await cocoSsd.load();
+            isRunning = true;
+            
+            setupVoiceRecognition();
+            announce("تم تفعيل نظام بصيرة نصار المطور. أنا أسمعك الآن، قل وجهتك أو تحرك وسأرشدك.");
+            analyzeEnvironment();
+        } catch (err) {
+            announce("فشل تشغيل الكاميرا، يرجى إعطاء الصلاحية.");
+        }
+    }
+
+    // تحويل النص إلى صوت
+    function announce(text) {
+        window.speechSynthesis.cancel();
+        const speech = new SpeechSynthesisUtterance(text);
+        speech.lang = "ar-EG";
+        speech.rate = 1.0;
+        window.speechSynthesis.speak(speech);
+        statusText.innerText = text;
+    }
+
+    // تحليل البيئة والملاحة (Lanes & Proximity)
+    async function analyzeEnvironment() {
+        if (!isRunning) return;
+
+        const predictions = await model.detect(video);
+        let findings = [];
+        let guidance = "الطريق أمامك سالك، تابع السير.";
+        let dangerAlert = "";
+        let lanes = { left: true, center: true, right: true };
+
+        predictions.forEach(p => {
+            const [x, y, w, h] = p.bbox;
+            const centerX = x + (w / 2);
+            const areaSize = (w * h) / (video.videoWidth * video.videoHeight);
+            const name = labelsAR[p.class] || "جسم غير معروف";
+
+            // تقسيم الحارات (Lanes Logic)
+            if (centerX < video.videoWidth / 3) lanes.left = false;
+            else if (centerX > (video.videoWidth / 3) * 2) lanes.right = false;
+            else lanes.center = false;
+
+            // تحذير المسافة القريبة جداً (Proximity Alert)
+            if (areaSize > 0.25) {
+                dangerAlert = `تحذير شديد! ${name} قريب جداً منك! توقف فوراً! `;
+            }
+
+            findings.push(name);
+        });
+
+        // منطق الملاحة
+        if (!lanes.center) {
+            if (lanes.right) guidance = "عائق في المنتصف، اكسر يمين شوية.";
+            else if (lanes.left) guidance = "عائق أمامك، اتجه يساراً.";
+            else guidance = "المكان مزدحم جداً، انتظر لحظة.";
+        }
+
+        const finalSpeech = dangerAlert + (findings.length > 0 ? "أرى " + findings.join(" و ") + ". " : "") + guidance;
+        announce(finalSpeech);
+
+        // التحديث كل 3 ثوانٍ لراحة المستخدم
+        setTimeout(() => requestAnimationFrame(analyzeEnvironment), 3000);
+    }
+
+    // التشغيل عند النقر
+    window.onclick = () => {
+        if (!isRunning) initSystem();
+    };
+
+    // استشعار الموقع (GPS) مدمج
+    if ("geolocation" in navigator) {
+        navigator.geolocation.watchPosition((pos) => {
+            console.log("تحديث الموقع:", pos.coords.latitude, pos.coords.longitude);
+        });
+    }
+</script>
+</body>
+</html>
